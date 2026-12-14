@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+/* Minimal app-shell base styles (Tailwind preflight handles the rest). */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+}

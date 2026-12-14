@@ -1,0 +1,23 @@
+# Dependencies & builds
+node_modules/
+frontend/dist/
+backend/target/
+*.class
+
+# Secrets & local env (Vite: only VITE_* public vars, but never commit .env)
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+
+# IDE / editor
+.idea/
+.vscode/
+*.iml
+
+# OS junk
+.DS_Store
+Thumbs.db

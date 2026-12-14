@@ -1,0 +1,41 @@
+server:
+  port: 8080
+  error:
+    include-message: always
+  tomcat:
+    # Tuned for thousands of concurrent sockets (Milestone 5): plenty of
+    # worker threads for uploads, deep accept queue, high connection ceiling.
+    threads:
+      max: 200
+      min-spare: 10
+    max-connections: 8192
+    accept-count: 100
+
+spring:
+  application:
+    name: p2p-drop
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 26MB
+
+app:
+  cors:
+    # The ONLY origins allowed for REST calls and WebSocket handshakes —
+    # exact entries, no wildcards. In production this is overridden with the
+    # real frontend origin (e.g. https://p2pdrop.pages.dev).
+    allowed-origins: http://localhost:5173,http://127.0.0.1:5173
+  drop:
+    min-ttl-seconds: 60        # 1 minute
+    max-ttl-seconds: 3600      # 1 hour
+    default-ttl-seconds: 600   # 10 minutes
+    # Heap budget for stored ciphertext: 512 MB. Exceeding it returns 507
+    # instead of dying with OutOfMemoryError.
+    max-total-bytes: 536870912
+  rate-limit:
+    drop-creates-per-minute: 10
+    drop-reads-per-minute: 60
+    ws-connects-per-minute: 30
+    # Only enable behind a trusted reverse proxy that OVERWRITES
+    # X-Forwarded-For; otherwise clients could spoof it to dodge limits.
+    use-forwarded-for: false
