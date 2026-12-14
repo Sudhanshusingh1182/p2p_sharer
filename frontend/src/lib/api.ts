@@ -9,10 +9,10 @@ import type { Bytes } from './crypto'
 
 const API_BASE: string = import.meta.env.VITE_API_BASE ?? 'http://localhost:8080'
 
-/** The drop is gone: expired, already read, or burned. */
+/** The drop is gone: expired, read (burn mode), or never existed. */
 export class DropNotFoundError extends Error {
   constructor() {
-    super('Dead drop not found — it may have expired or already been read')
+    super('Dead drop not found — it may have expired or is no longer available')
     this.name = 'DropNotFoundError'
   }
 }

@@ -372,6 +372,34 @@ describe('LiveSession signaling', () => {
     expect(statuses.at(-1)).toBe('waiting')
   })
 
+  it('reconnects the signaling socket with backoff instead of failing at once', async () => {
+    const { socket, statuses, session } = await makeSession('roomRR', key)
+
+    // The socket dies before pairing (cold start, network blip). Previously
+    // this was an instant 'failed'; now the first retry lands after 1 s.
+    socket.close()
+    expect(statuses).not.toContain('failed')
+    expect(statuses.at(-1)).toBe('waiting')
+
+    await new Promise((resolve) => setTimeout(resolve, 1_100))
+    socket.open() // the retried connection succeeds
+    await flush()
+
+    expect(statuses).not.toContain('failed')
+    expect(statuses.at(-1)).toBe('waiting')
+    session.close()
+  })
+
+  it('cancels a pending reconnect when the session closes', async () => {
+    const { socket, session } = await makeSession('roomSS', key)
+
+    socket.close() // schedules the 1 s retry
+    session.close() // closeSignaling must cancel it
+
+    await new Promise((resolve) => setTimeout(resolve, 1_300))
+    expect(socket.onopen).toBeNull() // no zombie reconnect happened
+  })
+
   it('ignores malformed signaling payloads', async () => {
     const { socket, peer } = await makeSession('roomFF', key)
 

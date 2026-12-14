@@ -19,7 +19,8 @@
 
 /** 32 symbols, 5 bits each — ambiguous glyphs (O/0/1/I/L) removed. */
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
-const CODE_LENGTH = 12
+/** Number of characters in every share code (room and drop) — the OTP box count. */
+export const CODE_LENGTH = 12
 
 /** Must match the room-id alphabet in `webrtc.ts` (base62 → valid /p2p/ route). */
 const ROOM_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'

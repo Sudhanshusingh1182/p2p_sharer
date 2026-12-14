@@ -4,6 +4,7 @@ import { exportKeyToFragment, importKeyFromFragment, type Bytes } from '../lib/c
 import { downloadFile, formatBytes, type FilePayload } from '../lib/files'
 import { deriveRoomFromCode, generateCode } from '../lib/roomCode'
 import { buildShareUrl, LiveSession, type ConnectionPath, type PeerStatus, type TransferUpdate } from '../lib/webrtc'
+import { CodeInput } from './CodeInput'
 import { QrModal } from './QrModal'
 
 /** Matches the dead-drop cap: 25 MB fits safely in browser memory. */
@@ -88,6 +89,8 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
   const [showQr, setShowQr] = useState(false)
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
+  const [codeCopied, setCodeCopied] = useState(false)
+  const [codeCopyFailed, setCodeCopyFailed] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [codeDraft, setCodeDraft] = useState('')
   const [codeError, setCodeError] = useState<string | null>(null)
@@ -286,6 +289,22 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
     }
   }
 
+  /* Clicking the code copies it — the whole point of a typeable code. */
+  async function copyRoomCode(e: React.MouseEvent<HTMLElement>) {
+    if (!room?.code) return
+    const el = e.currentTarget // captured now: null after the await below
+    if (await copyText(room.code)) {
+      setCodeCopyFailed(false)
+      setCodeCopied(true)
+      window.setTimeout(() => setCodeCopied(false), 2000)
+    } else {
+      // Clipboard blocked — select the code so Ctrl+C still works.
+      setCodeCopied(false)
+      setCodeCopyFailed(true)
+      selectElementText(el)
+    }
+  }
+
   /* ------------------------------ error card ------------------------------ */
   if (error) {
     return (
@@ -326,26 +345,20 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
           <p className="mt-0.5 text-xs text-gray-500">
             Enter the 12-character code shown on the other device.
           </p>
-          <div className="mt-2 flex gap-2">
-            <input
+          <div className="mt-2 space-y-2">
+            <CodeInput
               id="room-code"
               value={codeDraft}
-              onChange={(e) => {
-                setCodeDraft(e.target.value)
+              onChange={(code) => {
+                setCodeDraft(code)
                 setCodeError(null)
               }}
-              placeholder="XXXX-XXXX-XXXX"
-              autoComplete="off"
-              autoCapitalize="characters"
-              autoCorrect="off"
-              spellCheck={false}
-              maxLength={14}
-              className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 font-mono text-sm uppercase tracking-widest text-gray-900 placeholder:tracking-normal placeholder:normal-case placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              disabled={joining}
             />
             <button
               type="submit"
               disabled={joining}
-              className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:opacity-50"
+              className="w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:opacity-50"
             >
               {joining ? 'Joining…' : 'Join'}
             </button>
@@ -376,14 +389,18 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
               Code for your other device
             </p>
             <p
-              onClick={(e) => selectElementText(e.currentTarget)}
-              title="Click to select"
-              className="mt-2 cursor-pointer select-all font-mono text-xl font-semibold tracking-[0.2em] text-gray-900 sm:text-2xl"
+              onClick={copyRoomCode}
+              title="Click to copy"
+              className="mt-2 cursor-pointer select-all font-mono text-xl font-semibold tracking-[0.2em] text-gray-900 transition hover:text-blue-700 sm:text-2xl"
             >
               {room.code}
             </p>
             <p className="mt-2 text-xs text-gray-500">
-              On the other device: Live P2P → Join with a code.
+              {codeCopied
+                ? 'Copied!'
+                : codeCopyFailed
+                  ? 'Automatic copy was blocked — the code is selected; press Ctrl+C.'
+                  : 'Click to copy. On the other device: Live P2P → Join with a code.'}
             </p>
           </div>
         )}

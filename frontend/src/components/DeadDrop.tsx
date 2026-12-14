@@ -5,6 +5,7 @@ import { exportKeyToFragment, importKeyFromFragment } from '../lib/crypto'
 import { deriveDropFromCode, generateDropCode } from '../lib/dropCode'
 import { packDrop, unpackDrop, type DropContent } from '../lib/dropFormat'
 import { downloadFile, formatBytes } from '../lib/files'
+import { CodeInput } from './CodeInput'
 import { QrModal } from './QrModal'
 
 /** Matches the backend's multipart max-file-size. */
@@ -35,6 +36,8 @@ export function DeadDropCreator() {
   const [openCode, setOpenCode] = useState('')
   const [openCodeError, setOpenCodeError] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
+  const [codeCopied, setCodeCopied] = useState(false)
+  const [codeCopyFailed, setCodeCopyFailed] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const shareUrlRef = useRef<HTMLParagraphElement>(null)
 
@@ -128,6 +131,22 @@ export function DeadDropCreator() {
     }
   }
 
+  /* Clicking the code copies it — the whole point of a typeable code. */
+  async function copyCode(e: React.MouseEvent<HTMLElement>) {
+    if (!dropCode) return
+    const el = e.currentTarget // captured now: null after the await below
+    if (await copyText(dropCode)) {
+      setCodeCopyFailed(false)
+      setCodeCopied(true)
+      window.setTimeout(() => setCodeCopied(false), 2000)
+    } else {
+      // Clipboard blocked — select the code so Ctrl+C still works.
+      setCodeCopied(false)
+      setCodeCopyFailed(true)
+      selectElementText(el)
+    }
+  }
+
   async function copyLink() {
     if (!shareUrl) return
     if (await copyText(shareUrl)) {
@@ -149,6 +168,8 @@ export function DeadDropCreator() {
     setBurn(true)
     setError(null)
     setCopyState('idle')
+    setCodeCopied(false)
+    setCodeCopyFailed(false)
   }
 
   const secondaryBtn =
@@ -166,14 +187,18 @@ export function DeadDropCreator() {
                 Code for your other device
               </p>
               <p
-                onClick={(e) => selectElementText(e.currentTarget)}
-                title="Click to select"
-                className="mt-2 cursor-pointer select-all font-mono text-xl font-semibold tracking-[0.2em] text-gray-900"
+                onClick={copyCode}
+                title="Click to copy"
+                className="mt-2 cursor-pointer select-all font-mono text-xl font-semibold tracking-[0.2em] text-gray-900 transition hover:text-blue-700"
               >
                 {dropCode}
               </p>
               <p className="mt-2 text-xs text-gray-500">
-                On the other device: enter it under “Open with a code”.
+                {codeCopied
+                  ? 'Copied!'
+                  : codeCopyFailed
+                    ? 'Automatic copy was blocked — the code is selected; press Ctrl+C.'
+                    : 'Click to copy. On the other device: enter it under “Open with a code”.'}
               </p>
             </div>
           )}
@@ -316,26 +341,20 @@ export function DeadDropCreator() {
             <p className="mt-0.5 text-xs text-gray-500">
               Enter the 12-character code from the other device.
             </p>
-            <div className="mt-2 flex gap-2">
-              <input
+            <div className="mt-2 space-y-2">
+              <CodeInput
                 id="drop-code"
                 value={openCode}
-                onChange={(e) => {
-                  setOpenCode(e.target.value)
+                onChange={(code) => {
+                  setOpenCode(code)
                   setOpenCodeError(null)
                 }}
-                placeholder="XXXX-XXXX-XXXX"
-                autoComplete="off"
-                autoCapitalize="characters"
-                autoCorrect="off"
-                spellCheck={false}
-                maxLength={14}
-                className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 font-mono text-sm uppercase tracking-widest text-gray-900 placeholder:tracking-normal placeholder:normal-case placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                disabled={opening}
               />
               <button
                 type="submit"
                 disabled={opening}
-                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:opacity-50"
+                className="w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:opacity-50"
               >
                 {opening ? 'Opening…' : 'Open'}
               </button>
@@ -369,7 +388,7 @@ const ERROR_COPY: Record<ReceiverError, { title: string; body: string }> = {
   },
   'not-found': {
     title: 'Drop not found',
-    body: 'It may have expired, already been read, or been burned after reading.',
+    body: 'It may have expired or is no longer available.',
   },
   'bad-key': {
     title: "Couldn't decrypt this drop",
@@ -498,14 +517,14 @@ export function DeadDropReceiver({ dropId }: { dropId: string }) {
                 </h1>
                 {burned && (
                   <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-700">
-                    Burned after reading
+                    One-time drop
                   </span>
                 )}
               </div>
 
               {burned && (
                 <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
-                  This drop was already read and can&apos;t be opened again.
+                  This is a one-time drop — it&apos;s gone once you close this page.
                 </p>
               )}
 

@@ -47,10 +47,28 @@ const PAUSE_BUFFER_BYTES = 1_048_576
 const LOW_WATER_BUFFER_BYTES = 256 * 1024
 
 /**
- * ICE servers: STUN for NAT discovery, plus a TURN relay when configured.
- * TURN credentials come from env (`VITE_TURN_URL` / `VITE_TURN_USERNAME` /
- * `VITE_TURN_CREDENTIAL`) — without them the session still works for
- * NATs that STUN can punch through (see `.env.example`).
+ * Backoff schedule for signaling reconnects (~60 s of delays in total): long
+ * enough to outlive a cold-starting server (Render spins up in 30–50 s after
+ * idle) and typical mobile network blips, short enough that a genuinely dead
+ * server surfaces 'failed' within a minute.
+ */
+const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000]
+
+/**
+ * ICE servers: STUN for NAT discovery, plus a TURN relay as fallback.
+ *
+ * Why TURN matters: STUN only *discovers* the public address — the peers then
+ * try to punch a direct path. When both sides sit behind CGNAT or symmetric
+ * NAT (common on Indian mobile/DSL ISPs), hole-punching fails and without a
+ * relay the session dies with "Connection failed". TURN relays the bytes when
+ * no direct path exists.
+ *
+ * Configuration: `VITE_TURN_URL` / `VITE_TURN_USERNAME` / `VITE_TURN_CREDENTIAL`
+ * override the relay (self-hosted coturn or a paid provider — see README).
+ * Without them, the free public Open Relay (Metered) is used so restrictive
+ * networks work out of the box. Either way the relay only ever forwards
+ * DTLS-encrypted WebRTC frames that our AES-256-GCM layer already sealed —
+ * it cannot read the content, and the UI labels this path "Encrypted Relay".
  */
 export function buildIceServers(): RTCIceServer[] {
   const servers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
@@ -61,6 +79,20 @@ export function buildIceServers(): RTCIceServer[] {
       username: import.meta.env.VITE_TURN_USERNAME ?? '',
       credential: import.meta.env.VITE_TURN_CREDENTIAL ?? '',
     })
+  } else {
+    // UDP 80/443 + TLS 443: covers networks that block UDP entirely.
+    servers.push(
+      {
+        urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443'],
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
+      },
+      {
+        urls: 'turns:openrelay.metered.ca:443?transport=tcp',
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
+      },
+    )
   }
   return servers
 }
@@ -221,6 +253,10 @@ export class LiveSession {
   /** Null until `start()` emits the initial 'waiting'. */
   private status: PeerStatus | null = null
   private stopped = false
+  /** Pending signaling reconnect, if the backoff schedule is running. */
+  private retryTimer: number | null = null
+  /** Consecutive failed signaling attempts — indexes into RETRY_DELAYS_MS. */
+  private attempts = 0
 
   private readonly roomId: string
   private readonly key: CryptoKey
@@ -241,16 +277,32 @@ export class LiveSession {
 
   /** Open the signaling socket; pairing starts once both peers are present. */
   start(): void {
+    this.attempts = 0
+    this.setStatus('waiting')
+    this.openSignaling()
+  }
+
+  /**
+   * Connect (or reconnect) the signaling socket.
+   *
+   * A socket that dies before the pair connects retries with backoff instead
+   * of failing outright: the first attempt often hits a cold-starting server,
+   * and mobile networks drop connections routinely. Rejoining is safe — the
+   * survivor receives `peer_joined` and re-offers, exactly like a first
+   * pairing (both sides reset their peer connection on that message). Only
+   * exhausting the schedule surfaces 'failed'.
+   */
+  private openSignaling(): void {
     // The DOM `WebSocket` handler signatures are nominally stricter than this
     // structural seam (contravariant event params) — same contract, one cast.
     const ws: SignalingSocket = this.deps.openSocket
       ? this.deps.openSocket()
       : (new WebSocket(signalingUrl(this.roomId)) as unknown as SignalingSocket)
     this.ws = ws
-    this.setStatus('waiting')
 
     ws.onopen = () => {
       this.signalingOpen = true
+      this.attempts = 0 // stable — a later drop restarts the backoff schedule
     }
     ws.onmessage = (event) => {
       if (typeof event.data !== 'string') return
@@ -270,9 +322,18 @@ export class LiveSession {
         this.setStatus('connected')
         return
       }
+      if (this.attempts < RETRY_DELAYS_MS.length) {
+        const delay = RETRY_DELAYS_MS[this.attempts]!
+        this.attempts++
+        this.retryTimer = setTimeout(() => {
+          this.retryTimer = null
+          if (!this.stopped && this.status !== 'connected') this.openSignaling()
+        }, delay)
+        return
+      }
       // A dropped socket while mid-handshake may still complete via already
       // trickled ICE — the peer connection's own state decides that case.
-      if (this.status === 'waiting') {
+      if (this.status === 'waiting' || this.status === 'connecting') {
         this.setStatus('failed')
       }
     }
@@ -790,6 +851,10 @@ export class LiveSession {
   }
 
   private closeSignaling(): void {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = null
+    }
     const ws = this.ws
     this.ws = null
     this.signalingOpen = false
