@@ -33,7 +33,7 @@ const SALT = new TextEncoder().encode('p2p-drop:room-code:v1')
 export const CODE_PATTERN = /^[A-Z0-9]{12}$/
 
 /** Fresh random code, displayed grouped: `K7M2-QX9R-B4TZ`. */
-export function generateRoomCode(): string {
+export function generateCode(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(CODE_LENGTH))
   let code = ''
   for (const b of bytes) {
@@ -42,12 +42,21 @@ export function generateRoomCode(): string {
   return `${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8)}`
 }
 
+/** Map raw bytes onto `length` base62 characters (used for derived IDs). */
+export function mapBase62(bytes: Uint8Array, length: number): string {
+  let out = ''
+  for (let i = 0; i < length; i++) {
+    out += ROOM_ALPHABET[bytes[i]! % ROOM_ALPHABET.length]
+  }
+  return out
+}
+
 /**
  * Accept whatever the user typed (lowercase, spaces, hyphens, paste from a
  * message) and return the canonical 12-char code. Throws with a friendly
  * message when it cannot be a code — callers surface it verbatim in the UI.
  */
-export function normalizeRoomCode(input: string): string {
+export function normalizeCode(input: string): string {
   const stripped = input.toUpperCase().replace(/[^A-Z0-9]/g, '')
   if (stripped.length < CODE_LENGTH) {
     throw new Error(`The code is ${CODE_LENGTH} characters — ${CODE_LENGTH - stripped.length} missing`)
@@ -73,7 +82,7 @@ export interface DerivedRoom {
  * typing the same code land in the same room with the same key.
  */
 export async function deriveRoomFromCode(codeInput: string): Promise<DerivedRoom> {
-  const code = normalizeRoomCode(codeInput)
+  const code = normalizeCode(codeInput)
 
   const baseKey = await crypto.subtle.importKey(
     'raw',
@@ -94,9 +103,5 @@ export async function deriveRoomFromCode(codeInput: string): Promise<DerivedRoom
     'decrypt',
   ])
 
-  let roomId = ''
-  for (const b of derived.slice(32, 32 + ROOM_ID_LENGTH)) {
-    roomId += ROOM_ALPHABET[b % ROOM_ALPHABET.length]
-  }
-  return { roomId, key }
+  return { roomId: mapBase62(derived.slice(32), ROOM_ID_LENGTH), key }
 }

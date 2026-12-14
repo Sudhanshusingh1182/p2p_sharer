@@ -44,6 +44,8 @@ export interface CreateDropInput {
   ciphertext: Bytes
   ttlSeconds: number
   burnAfterRead: boolean
+  /** Client-derived drop ID (join-by-code flow); omitted → server mints one. */
+  dropId?: string
 }
 
 export interface CreatedDrop {
@@ -56,6 +58,7 @@ export async function createDrop(input: CreateDropInput): Promise<CreatedDrop> {
   form.set('file', new Blob([input.ciphertext], { type: 'application/octet-stream' }), 'drop.bin')
   form.set('ttlSeconds', String(input.ttlSeconds))
   form.set('burnAfterRead', String(input.burnAfterRead))
+  if (input.dropId) form.set('dropId', input.dropId)
 
   const response = await fetch(`${API_BASE}/api/drops`, { method: 'POST', body: form })
   if (!response.ok) {

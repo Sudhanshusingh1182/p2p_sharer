@@ -53,8 +53,29 @@ public class DropService {
      * @throws StorageFullException if the byte budget would be exceeded
      */
     public String createDrop(byte[] ciphertext, Duration ttl, boolean burn) {
+        return createDrop(ciphertext, ttl, burn, null);
+    }
+
+    /**
+     * Store an encrypted blob under a client-chosen ID (join-by-code flow).
+     *
+     * <p>The ID is derived from the shared code in the browser, so both peers
+     * can recompute it; it carries no key material (the mapping is one-way via
+     * PBKDF2) and has the same 60-bit space as a {@link #randomId()}-minted one.
+     *
+     * @param preferredId 10 URL-safe characters, or {@code null} to mint a random ID
+     * @throws DropIdTakenException if the preferred ID is already occupied
+     */
+    public String createDrop(byte[] ciphertext, Duration ttl, boolean burn, String preferredId) {
         reserve(ciphertext.length);
         Instant expiresAt = Instant.now().plus(ttl);
+        if (preferredId != null) {
+            if (drops.putIfAbsent(preferredId, new DropEntry(ciphertext, expiresAt, burn)) != null) {
+                release(ciphertext.length);
+                throw new DropIdTakenException(preferredId);
+            }
+            return preferredId;
+        }
         String id;
         do {
             id = randomId();

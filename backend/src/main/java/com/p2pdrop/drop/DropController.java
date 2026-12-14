@@ -71,11 +71,16 @@ public class DropController {
     public record CreateDropResponse(String dropId) {
     }
 
+    /** Same shape as the server-minted IDs (10 URL-safe chars ≈ 60 bits). */
+    private static final java.util.regex.Pattern CLIENT_DROP_ID =
+            java.util.regex.Pattern.compile("^[A-Za-z0-9]{10}$");
+
     @PostMapping
     public ResponseEntity<?> createDrop(
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "ttlSeconds", required = false) Long ttlSeconds,
             @RequestParam(value = "burnAfterRead", defaultValue = "false") boolean burn,
+            @RequestParam(value = "dropId", required = false) String requestedId,
             HttpServletRequest request)
             throws IOException {
 
@@ -86,6 +91,10 @@ public class DropController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "ttlSeconds must be between " + minTtlSeconds + " and " + maxTtlSeconds);
         }
+        if (requestedId != null && !CLIENT_DROP_ID.matcher(requestedId).matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "dropId must be exactly 10 URL-safe characters");
+        }
 
         byte[] ciphertext = file.getBytes();
         if (ciphertext.length == 0) {
@@ -94,7 +103,10 @@ public class DropController {
 
         String dropId;
         try {
-            dropId = dropService.createDrop(ciphertext, Duration.ofSeconds(ttl), burn);
+            dropId = dropService.createDrop(ciphertext, Duration.ofSeconds(ttl), burn, requestedId);
+        } catch (DropIdTakenException e) {
+            // Join-by-code collision — the client mints a fresh code and retries.
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "dropId is already in use");
         } catch (StorageFullException e) {
             throw new ResponseStatusException(HttpStatus.INSUFFICIENT_STORAGE,
                     "Server storage is full — try a smaller drop later");

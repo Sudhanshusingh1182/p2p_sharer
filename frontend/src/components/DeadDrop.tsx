@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createDrop, DropNotFoundError, fetchDropOnce, RateLimitError, StorageFullError } from '../lib/api'
 import { copyText, selectElementText } from '../lib/clipboard'
-import { exportKeyToFragment, generateKey, importKeyFromFragment } from '../lib/crypto'
+import { exportKeyToFragment, importKeyFromFragment } from '../lib/crypto'
+import { deriveDropFromCode, generateDropCode } from '../lib/dropCode'
 import { packDrop, unpackDrop, type DropContent } from '../lib/dropFormat'
 import { downloadFile, formatBytes } from '../lib/files'
 import { QrModal } from './QrModal'
@@ -27,9 +28,13 @@ export function DeadDropCreator() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [shareUrl, setShareUrl] = useState<string | null>(null)
+  const [dropCode, setDropCode] = useState<string | null>(null)
   const [showQr, setShowQr] = useState(false)
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [dragging, setDragging] = useState(false)
+  const [openCode, setOpenCode] = useState('')
+  const [openCodeError, setOpenCodeError] = useState<string | null>(null)
+  const [opening, setOpening] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const shareUrlRef = useRef<HTMLParagraphElement>(null)
 
@@ -75,18 +80,51 @@ export function DeadDropCreator() {
               }
             : { kind: 'text', text }
 
-      // Fresh key per drop; only the URL fragment carries it to the receiver.
-      const key = await generateKey()
-      const fragment = await exportKeyToFragment(key)
-      const ciphertext = await packDrop(key, content)
-      const { dropId } = await createDrop({ ciphertext, ttlSeconds, burnAfterRead: burn })
+      // The code carries both the drop id and the key: the receiver can open
+      // this drop by typing 12 characters instead of transferring the link.
+      let created: { dropId: string; fragment: string; code: string } | null = null
+      let lastError: unknown = null
+      for (let attempt = 0; attempt < 3 && !created; attempt++) {
+        const code = generateDropCode()
+        const { dropId, key } = await deriveDropFromCode(code)
+        const fragment = await exportKeyToFragment(key)
+        const ciphertext = await packDrop(key, content)
+        try {
+          const stored = await createDrop({ ciphertext, ttlSeconds, burnAfterRead: burn, dropId })
+          created = { dropId: stored.dropId, fragment, code }
+        } catch (e) {
+          lastError = e
+          // Only an id collision (HTTP 409) is worth a fresh code; anything
+          // else (rate limit, storage full) must surface immediately.
+          if (!(e instanceof Error && e.message.includes('409'))) throw e
+        }
+      }
+      if (!created) {
+        throw lastError instanceof Error ? lastError : new Error('Could not create the drop')
+      }
 
-      setShareUrl(`${window.location.origin}/d/${dropId}#${fragment}`)
-      setShowQr(true)
+      setDropCode(created.code)
+      setShareUrl(`${window.location.origin}/d/${created.dropId}#${created.fragment}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong while creating the drop')
     } finally {
       setBusy(false)
+    }
+  }
+
+  /* Open someone else's drop by typing the code they gave you. */
+  async function handleOpenCode(e: React.FormEvent) {
+    e.preventDefault()
+    if (opening) return
+    setOpenCodeError(null)
+    setOpening(true)
+    try {
+      const { dropId, key } = await deriveDropFromCode(openCode)
+      const fragment = await exportKeyToFragment(key)
+      window.location.assign(`/d/${dropId}#${fragment}`)
+    } catch (err) {
+      setOpenCodeError(err instanceof Error ? err.message : 'Could not read that code')
+      setOpening(false)
     }
   }
 
@@ -104,6 +142,7 @@ export function DeadDropCreator() {
 
   function reset() {
     setShareUrl(null)
+    setDropCode(null)
     setShowQr(false)
     setText('')
     setFile(null)
@@ -120,15 +159,33 @@ export function DeadDropCreator() {
       {shareUrl ? (
         <>
           <h2 className="text-base font-semibold text-gray-900">Drop created</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Send this link to your recipient. It opens once (if burn-after-read is on) and expires
-            on its own.
+
+          {dropCode && (
+            <div className="mt-3 rounded-md border border-gray-200 bg-gray-50 p-4 text-center">
+              <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                Code for your other device
+              </p>
+              <p
+                onClick={(e) => selectElementText(e.currentTarget)}
+                title="Click to select"
+                className="mt-2 cursor-pointer select-all font-mono text-xl font-semibold tracking-[0.2em] text-gray-900"
+              >
+                {dropCode}
+              </p>
+              <p className="mt-2 text-xs text-gray-500">
+                On the other device: enter it under “Open with a code”.
+              </p>
+            </div>
+          )}
+
+          <p className="mt-4 text-xs font-medium uppercase tracking-wide text-gray-500">
+            Or share this link
           </p>
           <p
             ref={shareUrlRef}
             onClick={() => shareUrlRef.current && selectElementText(shareUrlRef.current)}
             title="Click to select"
-            className="mt-4 cursor-pointer break-all rounded-md border border-gray-200 bg-gray-50 p-3 font-mono text-xs leading-relaxed text-gray-700"
+            className="mt-1.5 cursor-pointer break-all rounded-md border border-gray-200 bg-gray-50 p-3 font-mono text-xs leading-relaxed text-gray-700"
           >
             {shareUrl}
           </p>
@@ -251,6 +308,40 @@ export function DeadDropCreator() {
           >
             {busy ? 'Encrypting…' : 'Create drop'}
           </button>
+
+          <form onSubmit={handleOpenCode} className="mt-4 border-t border-gray-200 pt-4">
+            <label htmlFor="drop-code" className="text-sm font-medium text-gray-900">
+              Open with a code
+            </label>
+            <p className="mt-0.5 text-xs text-gray-500">
+              Enter the 12-character code from the other device.
+            </p>
+            <div className="mt-2 flex gap-2">
+              <input
+                id="drop-code"
+                value={openCode}
+                onChange={(e) => {
+                  setOpenCode(e.target.value)
+                  setOpenCodeError(null)
+                }}
+                placeholder="XXXX-XXXX-XXXX"
+                autoComplete="off"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                maxLength={14}
+                className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 font-mono text-sm uppercase tracking-widest text-gray-900 placeholder:tracking-normal placeholder:normal-case placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+              <button
+                type="submit"
+                disabled={opening}
+                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:opacity-50"
+              >
+                {opening ? 'Opening…' : 'Open'}
+              </button>
+            </div>
+            {openCodeError && <p className="mt-2 text-xs text-red-600">{openCodeError}</p>}
+          </form>
         </>
       )}
 

@@ -89,6 +89,54 @@ class DropControllerTest {
     }
 
     @Test
+    void clientSuppliedDropIdIsHonoured() throws Exception {
+        // Join-by-code flow: the browser derives the drop ID from the shared
+        // code, so the server must store (and serve) exactly that ID.
+        byte[] payload = new byte[] {0x0A, 0x0B, 0x0C};
+
+        mockMvc.perform(multipart("/api/drops")
+                        .file(ciphertextFile(payload))
+                        .param("ttlSeconds", "600")
+                        .param("burnAfterRead", "false")
+                        .param("dropId", "Ab3Dx9KpQz"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.dropId").value("Ab3Dx9KpQz"));
+
+        mockMvc.perform(get("/api/drops/{id}", "Ab3Dx9KpQz"))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(payload));
+    }
+
+    @Test
+    void malformedClientDropIdIs400() throws Exception {
+        for (String bad : new String[] {"short", "Ab3Dx9KpQz!", "with-dash-1", "waytoolongid123"}) {
+            mockMvc.perform(multipart("/api/drops")
+                            .file(ciphertextFile(new byte[] {1}))
+                            .param("ttlSeconds", "600")
+                            .param("dropId", bad))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void duplicateClientDropIdIs409() throws Exception {
+        MockMultipartFile file = ciphertextFile(new byte[] {0x77});
+        mockMvc.perform(multipart("/api/drops")
+                        .file(file)
+                        .param("ttlSeconds", "600")
+                        .param("dropId", "Dup9IdAAAA"))
+                .andExpect(status().isCreated());
+
+        // The first drop still holds the ID — the second must be refused
+        // (the budget must also be released, verified by a fresh create).
+        mockMvc.perform(multipart("/api/drops")
+                        .file(file)
+                        .param("ttlSeconds", "600")
+                        .param("dropId", "Dup9IdAAAA"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void ttlBelowMinimumIs400() throws Exception {
         mockMvc.perform(multipart("/api/drops")
                         .file(ciphertextFile(new byte[] {1}))

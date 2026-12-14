@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { copyText, selectElementText } from '../lib/clipboard'
 import { exportKeyToFragment, importKeyFromFragment, type Bytes } from '../lib/crypto'
 import { downloadFile, formatBytes, type FilePayload } from '../lib/files'
-import { deriveRoomFromCode, generateRoomCode } from '../lib/roomCode'
+import { deriveRoomFromCode, generateCode } from '../lib/roomCode'
 import { buildShareUrl, LiveSession, type ConnectionPath, type PeerStatus, type TransferUpdate } from '../lib/webrtc'
 import { QrModal } from './QrModal'
 
@@ -122,7 +122,7 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
   /* Host flow: mint a fresh room + key on demand. */
   async function startHostSession() {
     try {
-      const code = generateRoomCode()
+      const code = generateCode()
       const { roomId: derivedRoomId, key } = await deriveRoomFromCode(code)
       const fragment = await exportKeyToFragment(key)
       setRoom({ roomId: derivedRoomId, fragment, key, code })
