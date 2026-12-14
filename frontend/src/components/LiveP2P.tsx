@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { copyText, selectElementText } from '../lib/clipboard'
-import { exportKeyToFragment, generateKey, importKeyFromFragment, type Bytes } from '../lib/crypto'
+import { exportKeyToFragment, importKeyFromFragment, type Bytes } from '../lib/crypto'
 import { downloadFile, formatBytes, type FilePayload } from '../lib/files'
-import { buildShareUrl, generateRoomId, LiveSession, type ConnectionPath, type PeerStatus, type TransferUpdate } from '../lib/webrtc'
+import { deriveRoomFromCode, generateRoomCode } from '../lib/roomCode'
+import { buildShareUrl, LiveSession, type ConnectionPath, type PeerStatus, type TransferUpdate } from '../lib/webrtc'
 import { QrModal } from './QrModal'
 
 /** Matches the dead-drop cap: 25 MB fits safely in browser memory. */
@@ -21,6 +22,8 @@ interface RoomConfig {
   roomId: string
   fragment: string
   key: CryptoKey
+  /** Short typeable code for joining from another device. */
+  code: string
 }
 
 const STATUS_COPY: Record<PeerStatus, string> = {
@@ -32,17 +35,17 @@ const STATUS_COPY: Record<PeerStatus, string> = {
 }
 
 const STATUS_DOT: Record<PeerStatus, string> = {
-  waiting: 'bg-amber-400',
-  connecting: 'bg-sky-400',
-  connected: 'bg-emerald-400',
-  'peer-left': 'bg-slate-500',
-  failed: 'bg-rose-500',
+  waiting: 'bg-amber-500',
+  connecting: 'bg-blue-500',
+  connected: 'bg-emerald-500',
+  'peer-left': 'bg-gray-400',
+  failed: 'bg-red-500',
 }
 
 const PATH_COPY: Record<ConnectionPath, string> = {
   local: 'Direct (Local Wi-Fi)',
   p2p: 'Direct (P2P)',
-  relay: 'Encrypted Relay (TURN)',
+  relay: 'Encrypted Relay',
 }
 
 const TRANSFER_STATUS_COPY: Record<TransferUpdate['status'], string> = {
@@ -54,6 +57,9 @@ const TRANSFER_STATUS_COPY: Record<TransferUpdate['status'], string> = {
 
 let messageCounter = 0
 
+const secondaryBtn =
+  'rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 hover:bg-gray-50'
+
 function PaperclipIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4" aria-hidden="true">
@@ -63,13 +69,12 @@ function PaperclipIcon() {
 }
 
 /**
- * Live P2P mode (Milestones 3 + 4): two browsers pair through the signaling
- * server, then talk and transfer files directly over an encrypted WebRTC
- * data channel.
+ * Live P2P mode: two browsers pair through the signaling server, then talk
+ * and transfer files directly over an encrypted WebRTC data channel.
  *
- * - No `roomId` prop → host flow: mint a room + key, share `/p2p/{id}#{key}`.
- * - `roomId` prop → join flow: read the key from `window.location.hash`
- *   (browsers never send the fragment to any server) and connect.
+ * - No `roomId` prop → host flow: mint a room + key, share the code or link.
+ * - `roomId` prop → join flow: read the key from `window.location.hash`.
+ * - Join by code: type the 12-char code → derive room id + key → same URL flow.
  */
 export function LiveP2P({ roomId }: { roomId?: string }) {
   const [room, setRoom] = useState<RoomConfig | null>(null)
@@ -84,6 +89,9 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [codeDraft, setCodeDraft] = useState('')
+  const [codeError, setCodeError] = useState<string | null>(null)
+  const [joining, setJoining] = useState(false)
   const sessionRef = useRef<LiveSession | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const linkRef = useRef<HTMLParagraphElement>(null)
@@ -101,7 +109,7 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
         }
         const key = await importKeyFromFragment(fragment)
         if (cancelled) return
-        setRoom({ roomId, fragment: fragment.slice(1), key })
+        setRoom({ roomId, fragment: fragment.slice(1), key, code: '' })
       } catch {
         if (!cancelled) setError('bad-key')
       }
@@ -114,11 +122,28 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
   /* Host flow: mint a fresh room + key on demand. */
   async function startHostSession() {
     try {
-      const key = await generateKey()
+      const code = generateRoomCode()
+      const { roomId: derivedRoomId, key } = await deriveRoomFromCode(code)
       const fragment = await exportKeyToFragment(key)
-      setRoom({ roomId: generateRoomId(), fragment, key })
+      setRoom({ roomId: derivedRoomId, fragment, key, code })
     } catch {
       setError('bad-key')
+    }
+  }
+
+  /* Join by code: derive room + key, then reuse the normal URL join flow. */
+  async function handleJoinCode(e: React.FormEvent) {
+    e.preventDefault()
+    if (joining) return
+    setCodeError(null)
+    setJoining(true)
+    try {
+      const { roomId: derivedRoomId, key } = await deriveRoomFromCode(codeDraft)
+      const fragment = await exportKeyToFragment(key)
+      window.location.assign(`/p2p/${derivedRoomId}#${fragment}`)
+    } catch (err) {
+      setCodeError(err instanceof Error ? err.message : 'Could not read that code')
+      setJoining(false)
     }
   }
 
@@ -264,19 +289,16 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
   /* ------------------------------ error card ------------------------------ */
   if (error) {
     return (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center">
-        <p className="text-lg font-semibold text-slate-100">
+      <div className="rounded-lg border border-gray-200 bg-white p-4 text-center sm:p-6">
+        <p className="text-base font-semibold text-gray-900">
           {error === 'missing-key' ? 'This link is missing its key' : "Couldn't join the session"}
         </p>
-        <p className="mt-2 text-sm leading-relaxed text-slate-400">
+        <p className="mt-2 text-sm leading-relaxed text-gray-600">
           {error === 'missing-key'
-            ? "The #fragment part of the URL was stripped — copy the complete link, including everything after '#'."
+            ? 'Copy the complete link, including everything after “#”.'
             : 'The key in this link is invalid. Ask the other person to share the full link again.'}
         </p>
-        <a
-          href="/"
-          className="mt-5 inline-block rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 transition hover:bg-slate-800"
-        >
+        <a href="/" className={`mt-5 inline-block ${secondaryBtn}`}>
           Back to P2P Drop
         </a>
       </div>
@@ -286,32 +308,52 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
   /* ------------------------- host: not started yet ------------------------ */
   if (!room) {
     return (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-        <h2 className="text-lg font-semibold text-slate-100">Start a live session</h2>
-        <p className="mt-1 text-sm text-slate-400">
-          Creates a private room for exactly two people. The AES key travels only in the
-          link&apos;s <code className="font-mono">#fragment</code> — the server never sees it.
-        </p>
-        <ul className="mt-4 space-y-2 text-sm text-slate-400">
-          <li>
-            <span className="text-slate-500">1.</span> Share the link (or QR code) with your peer.
-          </li>
-          <li>
-            <span className="text-slate-500">2.</span> Browsers connect directly — messages and
-            files are encrypted end-to-end.
-          </li>
-          <li>
-            <span className="text-slate-500">3.</span> Once connected, the signaling server is
-            dropped from the path.
-          </li>
-        </ul>
+      <div className="rounded-lg border border-gray-200 bg-white p-4 sm:p-6">
+        <h2 className="text-base font-semibold text-gray-900">Start a live session</h2>
+        <p className="mt-1 text-sm text-gray-600">A private room for exactly two people.</p>
         <button
           type="button"
           onClick={startHostSession}
-          className="mt-5 w-full rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-violet-500"
+          className="mt-4 w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700"
         >
           Create room
         </button>
+
+        <form onSubmit={handleJoinCode} className="mt-4 border-t border-gray-200 pt-4">
+          <label htmlFor="room-code" className="text-sm font-medium text-gray-900">
+            Join with a code
+          </label>
+          <p className="mt-0.5 text-xs text-gray-500">
+            Enter the 12-character code shown on the other device.
+          </p>
+          <div className="mt-2 flex gap-2">
+            <input
+              id="room-code"
+              value={codeDraft}
+              onChange={(e) => {
+                setCodeDraft(e.target.value)
+                setCodeError(null)
+              }}
+              placeholder="XXXX-XXXX-XXXX"
+              autoComplete="off"
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              maxLength={14}
+              className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 font-mono text-sm uppercase tracking-widest text-gray-900 placeholder:tracking-normal placeholder:normal-case placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
+            <button
+              type="submit"
+              disabled={joining}
+              className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:opacity-50"
+            >
+              {joining ? 'Joining…' : 'Join'}
+            </button>
+          </div>
+          {codeError && (
+            <p className="mt-2 text-xs text-red-600">{codeError}</p>
+          )}
+        </form>
       </div>
     )
   }
@@ -319,64 +361,74 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
   /* ------------------------ waiting / share screen ------------------------ */
   if (!connected) {
     return (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold text-slate-100">Live session</h2>
-          <span className="flex items-center gap-2 rounded-full border border-slate-700 bg-slate-950 px-3 py-1 text-xs text-slate-300">
+      <div className="rounded-lg border border-gray-200 bg-white p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-gray-900">Live session</h2>
+          <span className="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs text-gray-600">
             <span className={`size-2 rounded-full ${STATUS_DOT[status]}`} />
             {STATUS_COPY[status]}
           </span>
         </div>
 
-        <p className="mt-1 text-sm text-slate-400">
-          Send this link to your peer. The key is inside it — anyone with the link can join this
-          room&apos;s conversation.
+        {room.code && (
+          <div className="mt-4 rounded-md border border-gray-200 bg-gray-50 p-4 text-center">
+            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Code for your other device
+            </p>
+            <p
+              onClick={(e) => selectElementText(e.currentTarget)}
+              title="Click to select"
+              className="mt-2 cursor-pointer select-all font-mono text-xl font-semibold tracking-[0.2em] text-gray-900 sm:text-2xl"
+            >
+              {room.code}
+            </p>
+            <p className="mt-2 text-xs text-gray-500">
+              On the other device: Live P2P → Join with a code.
+            </p>
+          </div>
+        )}
+
+        <p className="mt-4 text-xs font-medium uppercase tracking-wide text-gray-500">
+          Or share this link
         </p>
         <p
           ref={linkRef}
           onClick={() => linkRef.current && selectElementText(linkRef.current)}
           title="Click to select"
-          className="mt-4 cursor-pointer break-all rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-300"
+          className="mt-1.5 cursor-pointer break-all rounded-md border border-gray-200 bg-gray-50 p-3 font-mono text-xs leading-relaxed text-gray-700"
         >
           {shareUrl}
         </p>
 
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           <button
             type="button"
             onClick={copyLink}
-            className="flex-1 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-violet-500"
+            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 sm:flex-1"
           >
             {copied ? 'Copied!' : copyFailed ? 'Retry copy' : 'Copy link'}
           </button>
-          <button
-            type="button"
-            onClick={() => setShowQr(true)}
-            className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-slate-200 transition hover:bg-slate-800"
-          >
+          <button type="button" onClick={() => setShowQr(true)} className={secondaryBtn}>
             Show QR
           </button>
           {roomId ? null : (
-            <a
-              href="/"
-              className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-slate-200 transition hover:bg-slate-800"
-            >
+            <a href="/" className={`${secondaryBtn} text-center`}>
               Cancel
             </a>
           )}
         </div>
 
         {copyFailed && (
-          <p className="mt-2 text-xs leading-relaxed text-amber-400">
-            Automatic copy was blocked — the link is selected; press Ctrl+C to copy it.
+          <p className="mt-2 text-xs text-amber-700">
+            Automatic copy was blocked — the link is selected; press Ctrl+C.
           </p>
         )}
 
         {(status === 'peer-left' || status === 'failed') && (
-          <p className="mt-3 rounded-lg border border-amber-800 bg-amber-950/40 px-3 py-2 text-xs leading-relaxed text-amber-300">
+          <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
             {status === 'peer-left'
-              ? 'Your peer disconnected. Send the link again — a new peer can join this room.'
-              : 'The direct connection could not be established. Check your network (both peers need WebRTC support) and try a new room.'}
+              ? 'Your peer disconnected. Send the code or link again — a new peer can join this room.'
+              : 'The direct connection could not be established. Check your network and try a new room.'}
           </p>
         )}
 
@@ -394,27 +446,21 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
         : 0
 
   return (
-    <div className="flex h-[34rem] flex-col rounded-2xl border border-slate-800 bg-slate-900 p-6">
+    <div className="flex h-[26rem] flex-col rounded-lg border border-gray-200 bg-white p-4 sm:h-[34rem] sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold text-slate-100">Live chat</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          {path && (
-            <span
-              title="Path inferred from WebRTC stats"
-              className={`rounded-full border px-3 py-1 text-xs ${
-                path === 'relay'
-                  ? 'border-sky-800 bg-sky-950/60 text-sky-400'
-                  : 'border-slate-700 bg-slate-950 text-slate-300'
-              }`}
-            >
-              {PATH_COPY[path]}
-            </span>
-          )}
-          <span className="flex items-center gap-2 rounded-full border border-emerald-800 bg-emerald-950/60 px-3 py-1 text-xs text-emerald-400">
-            <span className="size-2 rounded-full bg-emerald-400" />
-            End-to-end encrypted · peer-to-peer
+        <h2 className="text-base font-semibold text-gray-900">Live chat</h2>
+        {path && (
+          <span
+            title="Connection type from WebRTC stats"
+            className={`rounded-md border px-2.5 py-1 text-xs ${
+              path === 'relay'
+                ? 'border-blue-200 bg-blue-50 text-blue-700'
+                : 'border-gray-200 bg-gray-50 text-gray-600'
+            }`}
+          >
+            {PATH_COPY[path]}
           </span>
-        </div>
+        )}
       </div>
 
       <div
@@ -430,31 +476,31 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
           if (file) void sendFile(file)
         }}
         data-testid="chat-dropzone"
-        className={`mt-3 flex-1 space-y-3 overflow-y-auto rounded-xl border p-4 transition ${
-          dragging ? 'border-violet-500 bg-violet-500/10' : 'border-slate-800 bg-slate-950'
+        className={`mt-3 flex-1 space-y-3 overflow-y-auto rounded-md border p-3 transition ${
+          dragging ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-gray-50'
         }`}
       >
         {messages.length === 0 && (
-          <p className="text-center text-sm text-slate-600">
-            Connected! Messages and files here never touch the server. Paste with Ctrl+V anywhere
-            to send instantly.
+          <p className="pt-2 text-center text-sm text-gray-500">
+            Connected — send a message or drop a file here.
+            <span className="mt-1 block text-xs text-gray-400">Tip: paste anywhere to send.</span>
           </p>
         )}
         {messages.map((m) => (
           <div key={m.id} className={`flex ${m.from === 'me' ? 'justify-end' : 'justify-start'}`}>
             {m.kind === 'file' && m.file ? (
-              <div className="max-w-[80%] rounded-xl border border-slate-700 bg-slate-900 px-4 py-3">
-                <p className="truncate text-sm text-slate-200">{m.file.name}</p>
-                <p className="mt-0.5 text-xs text-slate-500">
+              <div className="max-w-[85%] rounded-md border border-gray-200 bg-white px-3 py-2.5">
+                <p className="truncate text-sm text-gray-800">{m.file.name}</p>
+                <p className="mt-0.5 text-xs text-gray-500">
                   {formatBytes(m.file.bytes.length)} · {m.file.mime}
                 </p>
                 <button
                   type="button"
                   onClick={() => downloadFile(m.file!)}
-                  className={`mt-2 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  className={`mt-2 rounded-md px-3 py-1.5 text-xs font-medium transition ${
                     m.from === 'me'
-                      ? 'bg-violet-600 text-white hover:bg-violet-500'
-                      : 'border border-slate-700 text-slate-200 hover:bg-slate-800'
+                      ? 'bg-blue-600 text-white hover:bg-blue-700'
+                      : 'border border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
                   }`}
                 >
                   Download
@@ -462,10 +508,10 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
               </div>
             ) : (
               <p
-                className={`max-w-[80%] whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-sm ${
+                className={`max-w-[85%] whitespace-pre-wrap break-words rounded-md px-3 py-2 text-sm ${
                   m.from === 'me'
-                    ? 'bg-violet-600 text-white'
-                    : 'border border-slate-800 bg-slate-900 text-slate-200'
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-gray-200 bg-white text-gray-800'
                 }`}
               >
                 {m.text}
@@ -476,18 +522,18 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
       </div>
 
       {transfer && (
-        <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2">
+        <div className="mt-3 rounded-md border border-gray-200 bg-gray-50 px-3 py-2">
           <div className="flex items-center justify-between gap-3 text-xs">
-            <span className="truncate text-slate-300">
+            <span className="truncate text-gray-700">
               {transfer.direction === 'send' ? 'Sending' : 'Receiving'} {transfer.name}
             </span>
             <span
               className={
                 transfer.status === 'failed'
-                  ? 'text-rose-400'
+                  ? 'text-red-600'
                   : transfer.status === 'active'
-                    ? 'text-slate-400'
-                    : 'text-emerald-400'
+                    ? 'text-gray-500'
+                    : 'text-emerald-600'
               }
             >
               {transfer.status === 'active'
@@ -495,10 +541,10 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
                 : TRANSFER_STATUS_COPY[transfer.status]}
             </span>
           </div>
-          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-800">
+          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-200">
             <div
               className={`h-full rounded-full transition-all ${
-                transfer.status === 'failed' ? 'bg-rose-500' : 'bg-violet-500'
+                transfer.status === 'failed' ? 'bg-red-500' : 'bg-blue-500'
               }`}
               style={{ width: `${transferPercent}%` }}
             />
@@ -507,7 +553,7 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
       )}
 
       {sendError && (
-        <p className="mt-2 rounded-lg border border-rose-800 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+        <p className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
           {sendError}
         </p>
       )}
@@ -528,7 +574,7 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
           disabled={transferActive}
           title={transferActive ? 'Wait for the current transfer' : 'Send a file (or drag it in / paste)'}
           aria-label="Send a file"
-          className="rounded-lg border border-slate-700 px-3 text-slate-300 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-md border border-gray-300 bg-white px-3 py-2 text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <PaperclipIcon />
         </button>
@@ -536,12 +582,12 @@ export function LiveP2P({ roomId }: { roomId?: string }) {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Type a message…"
-          className="flex-1 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-violet-500 focus:outline-none"
+          className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
         />
         <button
           type="submit"
           disabled={!draft.trim()}
-          className="rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Send
         </button>

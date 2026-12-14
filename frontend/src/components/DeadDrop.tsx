@@ -103,72 +103,69 @@ export function DeadDropCreator() {
     setCopyState('idle')
   }
 
+  const secondaryBtn =
+    'rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 hover:bg-gray-50'
+
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+    <div className="rounded-lg border border-gray-200 bg-white p-4 sm:p-6">
       {shareUrl ? (
         <>
-          <h2 className="text-lg font-semibold text-slate-100">Drop created</h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Send this link to your recipient. It works once (if burn-after-read is on) and expires
+          <h2 className="text-base font-semibold text-gray-900">Drop created</h2>
+          <p className="mt-1 text-sm text-gray-600">
+            Send this link to your recipient. It opens once (if burn-after-read is on) and expires
             on its own.
           </p>
           <p
             ref={shareUrlRef}
             onClick={() => shareUrlRef.current && selectElementText(shareUrlRef.current)}
             title="Click to select"
-            className="mt-4 cursor-pointer break-all rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-300"
+            className="mt-4 cursor-pointer break-all rounded-md border border-gray-200 bg-gray-50 p-3 font-mono text-xs leading-relaxed text-gray-700"
           >
             {shareUrl}
           </p>
-          <div className="mt-3 flex gap-2">
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
             <button
               type="button"
               onClick={copyLink}
-              className="flex-1 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-violet-500"
+              className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 sm:flex-1"
             >
               {copyState === 'copied' ? 'Copied!' : copyState === 'failed' ? 'Retry copy' : 'Copy link'}
             </button>
-            <button
-              type="button"
-              onClick={() => setShowQr(true)}
-              className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-slate-200 transition hover:bg-slate-800"
-            >
+            <button type="button" onClick={() => setShowQr(true)} className={secondaryBtn}>
               Show QR
             </button>
-            <button
-              type="button"
-              onClick={reset}
-              className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-slate-200 transition hover:bg-slate-800"
-            >
+            <button type="button" onClick={reset} className={secondaryBtn}>
               New drop
             </button>
           </div>
+          {copyState === 'failed' && (
+            <p className="mt-2 text-xs text-amber-700">
+              Automatic copy was blocked — the link is selected; press Ctrl+C.
+            </p>
+          )}
         </>
       ) : (
         <>
-          <h2 className="text-lg font-semibold text-slate-100">Create a dead drop</h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Encrypted in your browser — the server only ever stores opaque ciphertext.
-          </p>
+          <h2 className="text-base font-semibold text-gray-900">Create a dead drop</h2>
 
           <textarea
             value={text}
             onChange={(e) => handleTextChange(e.target.value)}
             placeholder="Type a message to drop…"
             rows={5}
-            className="mt-4 w-full resize-y rounded-xl border border-slate-800 bg-slate-950 p-3 text-sm text-slate-100 placeholder:text-slate-600 focus:border-violet-500 focus:outline-none"
+            className="mt-3 w-full resize-y rounded-md border border-gray-300 bg-white p-3 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
           />
 
           {file ? (
-            <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950 px-4 py-3">
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-md border border-gray-200 bg-gray-50 px-4 py-3">
               <div className="min-w-0">
-                <p className="truncate text-sm text-slate-200">{file.name}</p>
-                <p className="text-xs text-slate-500">{formatBytes(file.size)}</p>
+                <p className="truncate text-sm text-gray-800">{file.name}</p>
+                <p className="text-xs text-gray-500">{formatBytes(file.size)}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setFile(null)}
-                className="shrink-0 text-xs text-slate-400 hover:text-slate-200"
+                className="shrink-0 text-xs text-gray-500 hover:text-gray-900"
               >
                 Remove
               </button>
@@ -186,14 +183,14 @@ export function DeadDropCreator() {
                 setDragging(false)
                 selectFile(e.dataTransfer.files[0] ?? null)
               }}
-              className={`mt-3 cursor-pointer rounded-xl border-2 border-dashed px-4 py-6 text-center text-sm transition ${
+              className={`mt-3 cursor-pointer rounded-md border border-dashed px-4 py-6 text-center text-sm transition ${
                 dragging
-                  ? 'border-violet-500 bg-violet-500/10 text-violet-300'
-                  : 'border-slate-700 text-slate-500 hover:border-slate-600 hover:text-slate-400'
+                  ? 'border-blue-500 bg-blue-50 text-blue-700'
+                  : 'border-gray-300 text-gray-500 hover:border-gray-400 hover:text-gray-700'
               }`}
             >
               Drop a file here or click to browse
-              <span className="mt-1 block text-xs text-slate-600">
+              <span className="mt-1 block text-xs text-gray-400">
                 Up to {MAX_FILE_BYTES / (1024 * 1024)} MB
               </span>
             </div>
@@ -205,13 +202,13 @@ export function DeadDropCreator() {
             onChange={(e) => selectFile(e.target.files?.[0] ?? null)}
           />
 
-          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-            <label className="flex items-center gap-2 text-sm text-slate-300">
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 text-sm text-gray-700">
+            <label className="flex items-center gap-2">
               Expires after
               <select
                 value={ttlSeconds}
                 onChange={(e) => setTtlSeconds(Number(e.target.value))}
-                className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-sm text-slate-200 focus:border-violet-500 focus:outline-none"
+                className="rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 focus:border-blue-500 focus:outline-none"
               >
                 {TTL_OPTIONS.map((option) => (
                   <option key={option.seconds} value={option.seconds}>
@@ -220,19 +217,19 @@ export function DeadDropCreator() {
                 ))}
               </select>
             </label>
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-300">
+            <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 checked={burn}
                 onChange={(e) => setBurn(e.target.checked)}
-                className="size-4 accent-violet-600"
+                className="size-4 accent-blue-600"
               />
               Burn after reading
             </label>
           </div>
 
           {error && (
-            <p className="mt-3 rounded-lg border border-rose-800 bg-rose-950/50 px-3 py-2 text-sm text-rose-300">
+            <p className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               {error}
             </p>
           )}
@@ -241,7 +238,7 @@ export function DeadDropCreator() {
             type="button"
             onClick={handleCreate}
             disabled={!hasContent || busy}
-            className="mt-4 w-full rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+            className="mt-4 w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? 'Encrypting…' : 'Create drop'}
           </button>
@@ -268,7 +265,7 @@ type ReceiverError =
 const ERROR_COPY: Record<ReceiverError, { title: string; body: string }> = {
   'missing-key': {
     title: 'This link is missing its key',
-    body: "The #fragment part of the URL was stripped — make sure you copied the complete link, including everything after '#'.",
+    body: 'Copy the complete link, including everything after “#”.',
   },
   'not-found': {
     title: 'Drop not found',
@@ -280,15 +277,15 @@ const ERROR_COPY: Record<ReceiverError, { title: string; body: string }> = {
   },
   'rate-limited': {
     title: 'Too many attempts',
-    body: 'The server is limiting requests from this network. Wait a minute and refresh.',
+    body: 'Wait a minute and refresh.',
   },
   'storage-full': {
     title: 'Server is temporarily full',
-    body: 'The drop service cannot accept more right now. Try again in a few minutes.',
+    body: 'Try again in a few minutes.',
   },
   unknown: {
     title: 'Something went wrong',
-    body: 'The drop service could not be reached. Please try again.',
+    body: 'Please try again.',
   },
 }
 
@@ -360,31 +357,29 @@ export function DeadDropReceiver({ dropId }: { dropId: string }) {
   }
 
   return (
-    <main className="flex min-h-screen justify-center bg-slate-950 p-6 text-slate-100">
+    <main className="flex min-h-screen justify-center bg-gray-50 p-4 sm:p-6">
       <div className="w-full max-w-xl">
-        <a href="/" className="text-sm text-slate-500 hover:text-slate-300">
+        <a href="/" className="text-sm text-gray-500 hover:text-gray-900">
           ← P2P Drop
         </a>
 
-        <div className="mt-4 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+        <div className="mt-4 rounded-lg border border-gray-200 bg-white p-4 sm:p-6">
           {status === 'loading' && (
-            <div className="flex flex-col items-center gap-3 py-10 text-sm text-slate-400">
-              <div className="size-8 animate-spin rounded-full border-2 border-slate-700 border-t-violet-500" />
-              Fetching and decrypting drop…
+            <div className="flex flex-col items-center gap-3 py-10 text-sm text-gray-500">
+              <div className="size-6 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600" />
+              Opening drop…
             </div>
           )}
 
           {status === 'error' && (
             <div className="py-6 text-center">
-              <p className="text-lg font-semibold text-slate-100">
-                {ERROR_COPY[errorKind].title}
-              </p>
-              <p className="mt-2 text-sm leading-relaxed text-slate-400">
+              <p className="text-base font-semibold text-gray-900">{ERROR_COPY[errorKind].title}</p>
+              <p className="mt-2 text-sm leading-relaxed text-gray-600">
                 {ERROR_COPY[errorKind].body}
               </p>
               <a
                 href="/"
-                className="mt-5 inline-block rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 transition hover:bg-slate-800"
+                className="mt-5 inline-block rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
               >
                 Create a new drop
               </a>
@@ -393,20 +388,20 @@ export function DeadDropReceiver({ dropId }: { dropId: string }) {
 
           {status === 'ready' && content && (
             <>
-              <div className="flex items-start justify-between gap-3">
-                <h1 className="text-lg font-semibold text-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h1 className="text-base font-semibold text-gray-900">
                   {content.kind === 'text' ? 'Message' : 'File'}
                 </h1>
                 {burned && (
-                  <span className="rounded-full border border-amber-700 bg-amber-950/60 px-3 py-1 text-xs text-amber-400">
+                  <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-700">
                     Burned after reading
                   </span>
                 )}
               </div>
 
               {burned && (
-                <p className="mt-3 rounded-lg border border-amber-800 bg-amber-950/40 px-3 py-2 text-xs leading-relaxed text-amber-300">
-                  This drop was destroyed the moment it was fetched — it can never be opened again.
+                <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                  This drop was already read and can&apos;t be opened again.
                 </p>
               )}
 
@@ -414,33 +409,33 @@ export function DeadDropReceiver({ dropId }: { dropId: string }) {
                 <>
                   <pre
                     ref={textRef}
-                    className="mt-4 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-slate-800 bg-slate-950 p-4 text-sm leading-relaxed text-slate-200"
+                    className="mt-4 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md border border-gray-200 bg-gray-50 p-4 text-sm leading-relaxed text-gray-800"
                   >
                     {content.text}
                   </pre>
                   <button
                     type="button"
                     onClick={handleCopyText}
-                    className="mt-3 w-full rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-violet-500"
+                    className="mt-3 w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700"
                   >
                     {copyState === 'copied' ? 'Copied!' : copyState === 'failed' ? 'Retry copy' : 'Copy text'}
                   </button>
                   {copyState === 'failed' && (
-                    <p className="mt-2 text-xs leading-relaxed text-amber-400">
-                      Automatic copy was blocked — the message is selected; press Ctrl+C to copy it.
+                    <p className="mt-2 text-xs text-amber-700">
+                      Automatic copy was blocked — the message is selected; press Ctrl+C.
                     </p>
                   )}
                 </>
               ) : (
-                <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
-                  <p className="truncate text-sm text-slate-200">{content.name}</p>
-                  <p className="mt-1 text-xs text-slate-500">
+                <div className="mt-4 rounded-md border border-gray-200 bg-gray-50 p-4">
+                  <p className="truncate text-sm text-gray-800">{content.name}</p>
+                  <p className="mt-1 text-xs text-gray-500">
                     {formatBytes(content.bytes.length)} · {content.mime}
                   </p>
                   <button
                     type="button"
                     onClick={() => downloadFile(content)}
-                    className="mt-4 w-full rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-violet-500"
+                    className="mt-4 w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700"
                   >
                     Download
                   </button>
@@ -449,10 +444,6 @@ export function DeadDropReceiver({ dropId }: { dropId: string }) {
             </>
           )}
         </div>
-
-        <p className="mt-4 text-center text-xs text-slate-600">
-          Decrypted locally with the key from this link — the server never saw it.
-        </p>
       </div>
     </main>
   )

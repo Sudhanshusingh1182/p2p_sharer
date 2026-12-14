@@ -22,24 +22,21 @@ type Mode = 'drop' | 'p2p'
 function Home() {
   const [mode, setMode] = useState<Mode>('drop')
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
+    <main className="flex min-h-screen items-center justify-center bg-gray-50 p-4 sm:p-6">
       <div className="w-full max-w-xl">
-        <header className="mb-6 text-center">
-          <h1 className="text-3xl font-semibold tracking-tight">P2P Drop</h1>
-          <p className="mt-2 text-sm text-slate-400">
-            Zero-knowledge, end-to-end encrypted sharing — your keys never leave the browser.
-          </p>
+        <header className="mb-4 text-center">
+          <h1 className="text-2xl font-semibold text-gray-900">P2P Drop</h1>
         </header>
 
-        <nav className="mb-4 flex gap-2 rounded-xl border border-slate-800 bg-slate-900 p-1.5">
+        <nav className="mb-4 flex gap-1 rounded-lg border border-gray-200 bg-gray-100 p-1">
           <button
             type="button"
             onClick={() => setMode('drop')}
             aria-current={mode === 'drop' ? 'page' : undefined}
-            className={`flex-1 rounded-lg px-4 py-2 text-sm font-medium transition ${
+            className={`flex-1 rounded-md px-4 py-1.5 text-sm font-medium transition ${
               mode === 'drop'
-                ? 'bg-violet-600 text-white'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-white text-gray-900 shadow-sm'
+                : 'text-gray-600 hover:text-gray-900'
             }`}
           >
             Dead Drop
@@ -48,10 +45,10 @@ function Home() {
             type="button"
             onClick={() => setMode('p2p')}
             aria-current={mode === 'p2p' ? 'page' : undefined}
-            className={`flex-1 rounded-lg px-4 py-2 text-sm font-medium transition ${
+            className={`flex-1 rounded-md px-4 py-1.5 text-sm font-medium transition ${
               mode === 'p2p'
-                ? 'bg-violet-600 text-white'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-white text-gray-900 shadow-sm'
+                : 'text-gray-600 hover:text-gray-900'
             }`}
           >
             Live P2P
@@ -59,11 +56,6 @@ function Home() {
         </nav>
 
         {mode === 'drop' ? <DeadDropCreator /> : <LiveP2P />}
-
-        <p className="mt-4 text-center text-xs text-slate-600">
-          The server only stores opaque AES-256-GCM ciphertext. The decryption key travels in the
-          link&apos;s <code className="font-mono">#fragment</code> and is never sent over the network.
-        </p>
       </div>
     </main>
   )
@@ -77,20 +69,15 @@ function App() {
   return <Home />
 }
 
-/** Standalone join page with the same chrome as Home. */
+/** Standalone join page for `/p2p/{roomId}` links. */
 function LiveRoomPage({ roomId }: { roomId: string }) {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
+    <main className="flex min-h-screen items-center justify-center bg-gray-50 p-4 sm:p-6">
       <div className="w-full max-w-xl">
-        <header className="mb-6 text-center">
-          <h1 className="text-3xl font-semibold tracking-tight">P2P Drop</h1>
-          <p className="mt-2 text-sm text-slate-400">Live peer-to-peer session</p>
+        <header className="mb-4 text-center">
+          <h1 className="text-2xl font-semibold text-gray-900">P2P Drop</h1>
         </header>
         <LiveP2P roomId={roomId} />
-        <p className="mt-4 text-center text-xs text-slate-600">
-          The key came from this link&apos;s <code className="font-mono">#fragment</code> — it is
-          never sent to any server.
-        </p>
       </div>
     </main>
   )
