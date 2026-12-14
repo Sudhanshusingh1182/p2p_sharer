@@ -37,6 +37,36 @@ describe('dead drop payload format', () => {
     }
   })
 
+  it('round-trips a bundle (text + file together) with exact bytes', async () => {
+    const key = await generateKey()
+    const bytes = randomBytes(4096)
+    const text = 'Report attached — delete after reading 🔥'
+
+    const blob = await packDrop(key, { kind: 'bundle', text, name: 'report.pdf', mime: 'application/pdf', bytes })
+    const unpacked = await unpackDrop(key, blob)
+
+    expect(unpacked.kind).toBe('bundle')
+    if (unpacked.kind === 'bundle') {
+      expect(unpacked.text).toBe(text)
+      expect(unpacked.name).toBe('report.pdf')
+      expect(unpacked.mime).toBe('application/pdf')
+      expect(unpacked.bytes).toEqual(bytes)
+    }
+  })
+
+  it('keeps old single-kind drops readable after the bundle format was added', async () => {
+    // Drops created before this format change used kind 'text'/'file' only —
+    // the receiver must still open them.
+    const key = await generateKey()
+    const textBlob = await packDrop(key, { kind: 'text', text: 'legacy drop' })
+    expect(await unpackDrop(key, textBlob)).toEqual({ kind: 'text', text: 'legacy drop' })
+
+    const bytes = randomBytes(64)
+    const fileBlob = await packDrop(key, { kind: 'file', name: 'old.txt', mime: 'text/plain', bytes })
+    const oldFile = await unpackDrop(key, fileBlob)
+    expect(oldFile.kind).toBe('file')
+  })
+
   it('produces opaque output: the packed plaintext never appears in the blob', async () => {
     const key = await generateKey()
     const marker = 'SECRET-MARKER-XYZ'

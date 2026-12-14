@@ -18,7 +18,7 @@ import {
   type Bytes,
 } from './crypto'
 
-export type DropContent = TextDrop | FileDrop
+export type DropContent = TextDrop | FileDrop | BundleDrop
 
 export interface TextDrop {
   kind: 'text'
@@ -32,10 +32,20 @@ export interface FileDrop {
   bytes: Bytes
 }
 
+/** Text + file in one drop: the (small) text rides in the header JSON, the file bytes are the payload. */
+export interface BundleDrop {
+  kind: 'bundle'
+  text: string
+  name: string
+  mime: string
+  bytes: Bytes
+}
+
 interface DropHeader {
   kind: string
   name?: string
   mime?: string
+  text?: string
 }
 
 const HEADER_LENGTH_BYTES = 4
@@ -45,7 +55,9 @@ export async function packDrop(key: CryptoKey, content: DropContent): Promise<By
   const header: DropHeader =
     content.kind === 'text'
       ? { kind: 'text' }
-      : { kind: 'file', name: content.name, mime: content.mime }
+      : content.kind === 'file'
+        ? { kind: 'file', name: content.name, mime: content.mime }
+        : { kind: 'bundle', text: content.text, name: content.name, mime: content.mime }
   const headerBytes = utf8Encode(JSON.stringify(header))
   const payload = content.kind === 'text' ? utf8Encode(content.text) : content.bytes
 
@@ -103,6 +115,14 @@ export async function unpackDrop(key: CryptoKey, blob: Bytes): Promise<DropConte
   }
   if (header.kind === 'file' && typeof header.name === 'string' && typeof header.mime === 'string') {
     return { kind: 'file', name: header.name, mime: header.mime, bytes: payload }
+  }
+  if (
+    header.kind === 'bundle' &&
+    typeof header.name === 'string' &&
+    typeof header.mime === 'string' &&
+    typeof header.text === 'string'
+  ) {
+    return { kind: 'bundle', text: header.text, name: header.name, mime: header.mime, bytes: payload }
   }
   throw new Error('Unknown drop kind')
 }

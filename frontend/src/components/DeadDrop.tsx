@@ -23,7 +23,7 @@ export function DeadDropCreator() {
   const [text, setText] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [ttlSeconds, setTtlSeconds] = useState(600)
-  const [burn, setBurn] = useState(false)
+  const [burn, setBurn] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [shareUrl, setShareUrl] = useState<string | null>(null)
@@ -42,13 +42,11 @@ export function DeadDropCreator() {
       return
     }
     setFile(next)
-    setText('')
     setError(null)
   }
 
   function handleTextChange(value: string) {
     setText(value)
-    if (file) setFile(null)
     setError(null)
   }
 
@@ -57,14 +55,25 @@ export function DeadDropCreator() {
     setBusy(true)
     setError(null)
     try {
-      const content: DropContent = file
-        ? {
-            kind: 'file',
-            name: file.name,
-            mime: file.type || 'application/octet-stream',
-            bytes: new Uint8Array(await file.arrayBuffer()),
-          }
-        : { kind: 'text', text }
+      const fileBytes = file ? new Uint8Array(await file.arrayBuffer()) : null
+      // Text and file can travel together; each alone stays a single-kind drop.
+      const content: DropContent =
+        file && fileBytes && text.trim().length > 0
+          ? {
+              kind: 'bundle',
+              text,
+              name: file.name,
+              mime: file.type || 'application/octet-stream',
+              bytes: fileBytes,
+            }
+          : file && fileBytes
+            ? {
+                kind: 'file',
+                name: file.name,
+                mime: file.type || 'application/octet-stream',
+                bytes: fileBytes,
+              }
+            : { kind: 'text', text }
 
       // Fresh key per drop; only the URL fragment carries it to the receiver.
       const key = await generateKey()
@@ -98,7 +107,7 @@ export function DeadDropCreator() {
     setShowQr(false)
     setText('')
     setFile(null)
-    setBurn(false)
+    setBurn(true)
     setError(null)
     setCopyState('idle')
   }
@@ -345,7 +354,7 @@ export function DeadDropReceiver({ dropId }: { dropId: string }) {
   }, [dropId])
 
   async function handleCopyText() {
-    if (content?.kind !== 'text') return
+    if (!content || (content.kind !== 'text' && content.kind !== 'bundle')) return
     if (await copyText(content.text)) {
       setCopyState('copied')
       window.setTimeout(() => setCopyState('idle'), 2000)
@@ -390,7 +399,11 @@ export function DeadDropReceiver({ dropId }: { dropId: string }) {
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h1 className="text-base font-semibold text-gray-900">
-                  {content.kind === 'text' ? 'Message' : 'File'}
+                  {content.kind === 'text'
+                    ? 'Message'
+                    : content.kind === 'file'
+                      ? 'File'
+                      : 'Message + file'}
                 </h1>
                 {burned && (
                   <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-700">
@@ -405,7 +418,7 @@ export function DeadDropReceiver({ dropId }: { dropId: string }) {
                 </p>
               )}
 
-              {content.kind === 'text' ? (
+              {(content.kind === 'text' || content.kind === 'bundle') && (
                 <>
                   <pre
                     ref={textRef}
@@ -426,8 +439,10 @@ export function DeadDropReceiver({ dropId }: { dropId: string }) {
                     </p>
                   )}
                 </>
-              ) : (
-                <div className="mt-4 rounded-md border border-gray-200 bg-gray-50 p-4">
+              )}
+
+              {(content.kind === 'file' || content.kind === 'bundle') && (
+                <div className={`${content.kind === 'bundle' ? 'mt-3' : 'mt-4'} rounded-md border border-gray-200 bg-gray-50 p-4`}>
                   <p className="truncate text-sm text-gray-800">{content.name}</p>
                   <p className="mt-1 text-xs text-gray-500">
                     {formatBytes(content.bytes.length)} · {content.mime}
