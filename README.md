@@ -45,8 +45,8 @@ npm test                       # vitest unit tests
 npm run lint && npm run build  # oxlint + production build
 ```
 
-Copy `frontend/.env.example` to `.env` to point at another API origin or add
-TURN credentials.
+Copy `frontend/.env.example` to `.env` to point at another API origin or to
+replace the built-in TURN relay with your own.
 
 ## Production hardening (M5)
 
@@ -69,7 +69,8 @@ TURN credentials.
    contexts; both hosts provide this automatically.
 3. Set environment variables:
    - `VITE_API_BASE=https://api.yourdomain.com`
-   - `VITE_TURN_URL`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` (optional TURN)
+   - `VITE_TURN_URL`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` (optional —
+     overrides the built-in Metered TURN relay)
 
 ### 2. Backend — Fly.io or Render (Dockerfile included)
 
@@ -90,10 +91,19 @@ TURN credentials.
 
 ### 3. NAT traversal — STUN/TURN
 
-- STUN: Google (`stun:stun.l.google.com:19302`) / Cloudflare — free.
-- TURN for hard NATs (Wi-Fi ↔ 5G/CGNAT): Cloudflare TURN or Metered.ca free
-  tier via the `VITE_TURN_*` variables, or self-host **coturn** on a
-  high-bandwidth VPS with ephemeral HMAC credentials for unlimited quota.
+- STUN: Google + Metered (`stun:stun.relay.metered.ca:80`) — free, discovers
+  public addresses across networks.
+- TURN for hard NATs (CGNAT ↔ CGNAT, e.g. mobile ↔ mobile): the **Metered
+  free tier is the built-in default** (`turn(s):global.relay.metered.ca` on
+  UDP/TCP 80, UDP 443 and TLS 443), so restrictive networks work with zero
+  configuration. The browser only uses the relay when no direct path exists.
+  - Credentials are client-visible by WebRTC design (the browser needs them
+    to allocate a relay) — they authorize relaying only, never decryption.
+    Rotate them in the Metered dashboard if needed.
+  - To use your own relay instead: set `VITE_TURN_URL` (comma-separated),
+    `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` — e.g. self-host **coturn**
+    on a high-bandwidth VPS with ephemeral HMAC credentials for unlimited
+    quota.
 
 ### 4. Scaling beyond one instance (optional upgrades)
 

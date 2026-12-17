@@ -61,38 +61,46 @@ const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000]
  * try to punch a direct path. When both sides sit behind CGNAT or symmetric
  * NAT (common on Indian mobile/DSL ISPs), hole-punching fails and without a
  * relay the session dies with "Connection failed". TURN relays the bytes when
- * no direct path exists.
+ * no direct path exists. The browser only routes through the relay when no
+ * direct pair succeeds, so easy networks keep their direct path.
  *
- * Configuration: `VITE_TURN_URL` / `VITE_TURN_USERNAME` / `VITE_TURN_CREDENTIAL`
- * override the relay (self-hosted coturn or a paid provider — see README).
- * Without them, the free public Open Relay (Metered) is used so restrictive
- * networks work out of the box. Either way the relay only ever forwards
- * DTLS-encrypted WebRTC frames that our AES-256-GCM layer already sealed —
- * it cannot read the content, and the UI labels this path "Encrypted Relay".
+ * Configuration: `VITE_TURN_URL` (comma-separated URLs) / `VITE_TURN_USERNAME`
+ * / `VITE_TURN_CREDENTIAL` override the relay (self-hosted coturn or another
+ * provider — see README). Without them, the Metered free tier is used so
+ * restrictive networks work out of the box. TURN credentials are always
+ * client-visible by WebRTC design (the browser needs them to allocate) —
+ * they only authorize relaying, never decrypt it: the relay only ever
+ * forwards DTLS-encrypted frames that our AES-256-GCM layer already sealed,
+ * and the UI labels this path "Encrypted Relay".
+ *
+ * URL spread: UDP 80/443 + TCP 80 + TLS 443 covers networks that block UDP
+ * outright (some corporate/CGNAT firewalls drop UDP but allow 443/TCP).
  */
 export function buildIceServers(): RTCIceServer[] {
-  const servers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
+  const servers: RTCIceServer[] = [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun.relay.metered.ca:80'] },
+  ]
   const turnUrl = import.meta.env.VITE_TURN_URL
   if (turnUrl) {
     servers.push({
-      urls: turnUrl,
+      urls: turnUrl
+        .split(',')
+        .map((url: string) => url.trim())
+        .filter(Boolean),
       username: import.meta.env.VITE_TURN_USERNAME ?? '',
       credential: import.meta.env.VITE_TURN_CREDENTIAL ?? '',
     })
   } else {
-    // UDP 80/443 + TLS 443: covers networks that block UDP entirely.
-    servers.push(
-      {
-        urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443'],
-        username: 'openrelayproject',
-        credential: 'openrelayproject',
-      },
-      {
-        urls: 'turns:openrelay.metered.ca:443?transport=tcp',
-        username: 'openrelayproject',
-        credential: 'openrelayproject',
-      },
-    )
+    servers.push({
+      urls: [
+        'turn:global.relay.metered.ca:80',
+        'turn:global.relay.metered.ca:80?transport=tcp',
+        'turn:global.relay.metered.ca:443',
+        'turns:global.relay.metered.ca:443?transport=tcp',
+      ],
+      username: '23f0d23978a24b80041f1b7c',
+      credential: '7V/qcFqKpERmHBMV',
+    })
   }
   return servers
 }

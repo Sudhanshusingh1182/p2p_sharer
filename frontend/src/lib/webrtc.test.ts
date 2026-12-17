@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { generateKey, utf8Encode, type Bytes } from './crypto'
 import {
   CHUNK_BYTES,
@@ -12,6 +12,7 @@ import {
   MSG_TEXT,
 } from './protocol'
 import {
+  buildIceServers,
   buildShareUrl,
   classifyPath,
   generateRoomId,
@@ -297,6 +298,46 @@ describe('connection path classification', () => {
       ),
     ).toBe('p2p')
     expect(classifyPath(undefined, undefined)).toBeNull()
+  })
+})
+
+describe('buildIceServers', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('ships STUN plus the Metered TURN relay by default', () => {
+    const servers = buildIceServers()
+
+    expect(servers[0]!.urls).toEqual([
+      'stun:stun.l.google.com:19302',
+      'stun:stun.relay.metered.ca:80',
+    ])
+    const turn = servers.find((s) => String(s.urls).includes('global.relay.metered.ca'))
+    expect(turn).toBeDefined()
+    expect(turn!.username).toBe('23f0d23978a24b80041f1b7c')
+    expect(turn!.credential).toBe('7V/qcFqKpERmHBMV')
+    // UDP + TCP + TLS spread, and the dead Open Relay is gone.
+    const urls = turn!.urls as string[]
+    expect(urls).toHaveLength(4)
+    expect(urls.some((u) => u.includes('transport=tcp'))).toBe(true)
+    expect(urls.some((u) => u.startsWith('turns:'))).toBe(true)
+    expect(JSON.stringify(servers)).not.toContain('openrelay')
+  })
+
+  it('VITE_TURN_URL overrides the relay (comma-separated → array)', () => {
+    vi.stubEnv('VITE_TURN_URL', 'turn:coturn.example:3478, turns:coturn.example:5349')
+    vi.stubEnv('VITE_TURN_USERNAME', 'alice')
+    vi.stubEnv('VITE_TURN_CREDENTIAL', 's3cret')
+
+    const servers = buildIceServers()
+    const turn = servers.find((s) => String(s.urls).includes('coturn.example'))
+
+    expect(turn).toBeDefined()
+    expect(turn!.urls).toEqual(['turn:coturn.example:3478', 'turns:coturn.example:5349'])
+    expect(turn!.username).toBe('alice')
+    expect(turn!.credential).toBe('s3cret')
+    expect(JSON.stringify(servers)).not.toContain('global.relay.metered.ca')
   })
 })
 
